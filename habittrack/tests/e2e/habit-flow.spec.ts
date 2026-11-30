@@ -8,7 +8,11 @@ test('login, onboarding, and habit completion flow', async ({ page }) => {
   await page.getByRole('button', { name: /Explore with demo data/ }).click()
   await expect(page.getByRole('heading', { name: 'Habit tracker' })).toBeVisible()
 
-  const cell = page.getByRole('button', { name: 'Wake up at 5:00 AM, September 1, 2026, completed' })
+  const now = new Date()
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  await expect(page.getByLabel('Choose month and year')).toHaveValue(currentMonth)
+  const todayLabel = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())
+  const cell = page.getByRole('button', { name: `Wake up at 5:00 AM, ${todayLabel}, not completed` })
   await cell.click()
-  await expect(page.getByRole('button', { name: 'Wake up at 5:00 AM, September 1, 2026, not completed' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: `Wake up at 5:00 AM, ${todayLabel}, completed` })).toHaveAttribute('aria-pressed', 'true')
 })

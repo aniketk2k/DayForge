@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { HabitAnalytics } from '../components/dashboard/HabitAnalytics'
 import { HabitTracker } from '../components/dashboard/HabitTracker'
+import { DashboardJournal } from '../components/dashboard/DashboardJournal'
 import {
   ExpenseCharts,
   TodayExpenseCard,
@@ -19,6 +20,7 @@ import {
   TotalExpensesCard,
 } from '../components/expenses/ExpenseOverview'
 import { ErrorBoundary } from '../components/common/ErrorBoundary'
+import { useAppData } from '../hooks/useAppData'
 const AnalyticsInsights = lazy(() => import('../components/analytics/AnalyticsInsights').then((module) => ({ default: module.AnalyticsInsights })))
 const ExpenseManagement = lazy(() => import('../components/expenses/ExpenseManagement').then((module) => ({ default: module.ExpenseManagement })))
 const HabitManagement = lazy(() => import('../components/habits/HabitManagement').then((module) => ({ default: module.HabitManagement })))
@@ -38,7 +40,10 @@ type DashboardSections = {
   charts: boolean
   side: boolean
   expenses: boolean
+  journal: boolean
 }
+
+const defaultDashboardSections: DashboardSections = { kpis: true, tracker: true, charts: true, side: true, expenses: true, journal: true }
 
 const pageCopy: Record<string, { description: string; icon: typeof LayoutDashboard; accent: string }> = {
   Dashboard: { description: 'Your daily progress, habit rhythm, and spending at a glance.', icon: LayoutDashboard, accent: 'cyan' },
@@ -50,6 +55,7 @@ const pageCopy: Record<string, { description: string; icon: typeof LayoutDashboa
 }
 
 function DashboardView({ month }: { month: Date }) {
+  const { data } = useAppData()
   const [isDashboardHidden, setIsDashboardHidden] = useState<boolean>(() => {
     return localStorage.getItem('habittrack-dashboard-hidden') === 'true'
   })
@@ -57,14 +63,18 @@ function DashboardView({ month }: { month: Date }) {
     const saved = localStorage.getItem('habittrack-dashboard-sections')
     if (saved) {
       try {
-        return JSON.parse(saved)
+        return { ...defaultDashboardSections, ...JSON.parse(saved) }
       } catch {
         // default
       }
     }
-    return { kpis: true, tracker: true, charts: true, side: true, expenses: true }
+    return defaultDashboardSections
   })
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false)
+  const [groupFilter, setGroupFilter] = useState('All')
+  const [tagFilter, setTagFilter] = useState('All')
+  const groups = [...new Set(data.habits.map((habit) => habit.group).filter((group): group is string => Boolean(group)))].sort()
+  const tags = [...new Set(data.habits.flatMap((habit) => habit.tags ?? []))].sort()
 
   const toggleSection = (key: keyof DashboardSections) => {
     setSections((prev) => {
@@ -87,6 +97,16 @@ function DashboardView({ month }: { month: Date }) {
       {/* Control bar: Hide/Show Dashboard & Customize view options */}
       <div className="flex items-center justify-between gap-2 pb-0.5">
         <div className="flex items-center gap-2">
+          <label className="text-xs text-[var(--text-muted)]">Group
+            <select className="field ml-1 !inline-block !w-auto !py-1" value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label="Filter dashboard habits by group">
+              <option>All</option>{groups.map((group) => <option key={group}>{group}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-[var(--text-muted)]">Tag
+            <select className="field ml-1 !inline-block !w-auto !py-1" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label="Filter dashboard habits by tag">
+              <option>All</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}
+            </select>
+          </label>
           <button
             type="button"
             onClick={toggleDashboardHide}
@@ -159,6 +179,10 @@ function DashboardView({ month }: { month: Date }) {
                     />
                     <span>Monthly Expense Overview</span>
                   </label>
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-strong)] cursor-pointer hover:bg-[var(--panel-soft)] p-1.5 rounded">
+                    <input type="checkbox" checked={sections.journal} onChange={() => toggleSection('journal')} className="accent-[var(--accent)] rounded" />
+                    <span>Daily Journal</span>
+                  </label>
                 </div>
               ) : null}
             </div>
@@ -182,7 +206,7 @@ function DashboardView({ month }: { month: Date }) {
         </div>
       ) : (
         <>
-          {sections.kpis ? <HabitAnalytics month={month} section="kpis" /> : null}
+          {sections.kpis ? <HabitAnalytics month={month} section="kpis" groupFilter={groupFilter} tagFilter={tagFilter} /> : null}
 
           {sections.tracker || sections.charts || sections.side || sections.expenses ? (
             <div
@@ -194,15 +218,15 @@ function DashboardView({ month }: { month: Date }) {
             >
               {/* Left Column: Habit Tracker, Habit Progress, Expense Progress */}
               <div className="min-w-0 space-y-4">
-                {sections.tracker ? <HabitTracker month={month} /> : null}
-                {sections.charts ? <HabitAnalytics month={month} section="charts" /> : null}
+                {sections.tracker ? <HabitTracker month={month} groupFilter={groupFilter} tagFilter={tagFilter} /> : null}
+                {sections.charts ? <HabitAnalytics month={month} section="charts" groupFilter={groupFilter} tagFilter={tagFilter} /> : null}
                 {sections.expenses ? <ExpenseCharts month={month} /> : null}
               </div>
 
               {/* Right Column: Top 10, Overall Progress, Today's Expense, Today's Summary, Total Expenses */}
               {sections.side ? (
                 <div className="space-y-4">
-                  <HabitAnalytics month={month} section="side" />
+                  <HabitAnalytics month={month} section="side" groupFilter={groupFilter} tagFilter={tagFilter} />
                   {sections.expenses ? (
                     <>
                       <TodayExpenseCard />
@@ -210,6 +234,7 @@ function DashboardView({ month }: { month: Date }) {
                       <TotalExpensesCard month={month} />
                     </>
                   ) : null}
+                  {sections.journal ? <div className="mt-4"><DashboardJournal /></div> : null}
                 </div>
               ) : null}
             </div>
@@ -233,7 +258,7 @@ export function PlaceholderPage({ page, monthLabel, month, onSelectMonth }: Plac
     ) : page === 'Analytics' ? (
       <>
         <HabitAnalytics month={month} />
-        <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading analytics...</div>}><AnalyticsInsights month={month} /></Suspense>
+        <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading analytics...</div>}><AnalyticsInsights month={month} onSelectMonth={onSelectMonth} /></Suspense>
       </>
     ) : page === 'Yearly Overview' && onSelectMonth ? (
       <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading yearly overview...</div>}><YearlyOverview month={month} onSelectMonth={onSelectMonth} /></Suspense>

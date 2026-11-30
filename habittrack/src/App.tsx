@@ -30,7 +30,7 @@ function App() {
 
 function Workspace({ theme, onToggleTheme, onLogout }: { theme: Theme; onToggleTheme: () => void; onLogout: () => void }) {
   const { isFirstRun, chooseFirstRun } = useAppData()
-  const [selectedMonth, setSelectedMonth] = useState(() => startOfMonth(new Date(2026, 8, 1)))
+  const [selectedMonth, setSelectedMonth] = useState(() => startOfMonth(new Date()))
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -49,7 +49,7 @@ function Workspace({ theme, onToggleTheme, onLogout }: { theme: Theme; onToggleT
 
   const monthLabel = format(selectedMonth, 'MMMM yyyy')
   const moveMonth = (amount: number) => setSelectedMonth((month) => addMonths(month, amount))
-  return <AppShell month={selectedMonth} onMonthChange={setSelectedMonth} onNextMonth={() => moveMonth(1)} onPreviousMonth={() => moveMonth(-1)} onToday={() => setSelectedMonth(startOfMonth(new Date()))} theme={theme} onToggleTheme={onToggleTheme} onLogout={onLogout}><Routes><Route path="/" element={<PlaceholderPage page="Dashboard" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/habits" element={<PlaceholderPage page="Habits" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/expenses" element={<PlaceholderPage page="Expenses" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/analytics" element={<PlaceholderPage page="Analytics" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/yearly-overview" element={<PlaceholderPage page="Yearly Overview" month={selectedMonth} monthLabel={monthLabel} onSelectMonth={setSelectedMonth} />} /><Route path="/settings" element={<PlaceholderPage page="Settings" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></AppShell>
+  return <AppShell month={selectedMonth} onMonthChange={setSelectedMonth} onNextMonth={() => moveMonth(1)} onPreviousMonth={() => moveMonth(-1)} onToday={() => setSelectedMonth(startOfMonth(new Date()))} theme={theme} onToggleTheme={onToggleTheme} onLogout={onLogout}><Routes><Route path="/" element={<PlaceholderPage page="Dashboard" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/habits" element={<PlaceholderPage page="Habits" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/expenses" element={<PlaceholderPage page="Expenses" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="/analytics" element={<PlaceholderPage page="Analytics" month={selectedMonth} monthLabel={monthLabel} onSelectMonth={setSelectedMonth} />} /><Route path="/yearly-overview" element={<PlaceholderPage page="Yearly Overview" month={selectedMonth} monthLabel={monthLabel} onSelectMonth={setSelectedMonth} />} /><Route path="/settings" element={<PlaceholderPage page="Settings" month={selectedMonth} monthLabel={monthLabel} />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></AppShell>
 }
 
 export default App
