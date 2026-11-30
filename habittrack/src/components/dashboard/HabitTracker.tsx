@@ -5,7 +5,8 @@ import { NavLink } from 'react-router-dom'
 import { useAppData } from '../../hooks/useAppData'
 import { dateKey, getMonthWeeks } from '../../utils/dateUtils'
 import type { Habit } from '../../types/app'
-import { isHabitScheduledOnDate } from '../../utils/habitSchedule'
+import { isHabitPausedOnDate, isHabitScheduledOnDate } from '../../utils/habitSchedule'
+import { calculateHabitGoalForDays } from '../../utils/habitCalculations'
 
 type HabitRowProps = {
   habit: Habit
@@ -20,7 +21,9 @@ type HabitRowProps = {
 const HabitRow = memo(function HabitRow({ habit, habitIndex, days, goal, completedLogs, onToggle, protections }: HabitRowProps) {
   const completed = days.reduce((total, day) => total + (isHabitScheduledOnDate(habit, day) && completedLogs.has(`${habit.id}:${dateKey(day)}`) ? 1 : 0), 0)
   const progress = goal === 0 ? 0 : Math.min(100, Math.round((completed / goal) * 100))
-  const targetLabel = habit.weeklyTarget === undefined ? `${habit.monthlyTarget}/mo` : `${habit.weeklyTarget}/wk`
+  const targetLabel = habit.cadenceTarget && habit.cadencePeriodDays
+    ? `${habit.cadenceTarget}/${habit.cadencePeriodDays}d`
+    : habit.weeklyTarget === undefined ? `${habit.monthlyTarget}/mo` : `${habit.weeklyTarget}/wk`
 
   return (
     <tr>
@@ -37,10 +40,11 @@ const HabitRow = memo(function HabitRow({ habit, habitIndex, days, goal, complet
         const isCurrent = isToday(day)
         const done = completedLogs.has(`${habit.id}:${dayKey}`)
         const scheduled = isHabitScheduledOnDate(habit, day)
+        const paused = isHabitPausedOnDate(habit, day)
         const protection = protections.get(`${habit.id}:${dayKey}`)
         return (
           <td className={`px-0 py-1.5 text-center ${isCurrent ? 'today-column' : ''}`} key={dayKey}>
-            <button className={`habit-cell ${done ? 'habit-cell-complete' : ''}`} style={done ? { backgroundColor: habit.color, borderColor: habit.color } : {}} type="button" onClick={() => onToggle(habit.id, dayKey)} disabled={!scheduled} aria-label={`${habit.name}, ${format(day, 'MMMM d, yyyy')}, ${done ? 'completed' : protection ? `${protection} day` : scheduled ? 'not completed' : 'rest day'}`} aria-pressed={done}>
+            <button className={`habit-cell ${done ? 'habit-cell-complete' : ''}`} style={done ? { backgroundColor: habit.color, borderColor: habit.color } : {}} type="button" onClick={() => onToggle(habit.id, dayKey)} disabled={!scheduled} aria-label={`${habit.name}, ${format(day, 'MMMM d, yyyy')}, ${done ? 'completed' : protection ? `${protection} day` : scheduled ? 'not completed' : paused ? 'paused' : 'rest day'}`} aria-pressed={done}>
               {done ? <Check size={11} strokeWidth={3.5} /> : protection ? <span aria-hidden="true">·</span> : null}
             </button>
           </td>
@@ -149,7 +153,7 @@ export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday, gro
                 habit={habit}
                 habitIndex={habitIndex}
                 days={days}
-                goal={habit.weeklyTarget === undefined ? Math.min(habit.monthlyTarget, days.filter((day) => isHabitScheduledOnDate(habit, day)).length) : weeks.reduce((total, week) => total + Math.min(habit.weeklyTarget ?? 0, week.filter((day) => isHabitScheduledOnDate(habit, day)).length), 0)}
+                goal={calculateHabitGoalForDays(habit, days)}
                 completedLogs={completedLogs}
                 onToggle={handleToggle}
                 protections={protections}

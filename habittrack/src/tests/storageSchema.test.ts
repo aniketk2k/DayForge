@@ -23,4 +23,15 @@ describe('versioned app data validation', () => {
     expect(validateAppData(workspace).valid).toBe(false)
     expect(migrateAppData(createDemoData(), APP_DATA_SCHEMA_VERSION + 1).valid).toBe(false)
   })
+
+  it('preserves recurring expense links through schema validation', () => {
+    const workspace = createDemoData()
+    const recurringExpense = workspace.expenses[0]
+    if (!recurringExpense) throw new Error('Demo expense fixture is missing.')
+    recurringExpense.recurringRuleId = 'monthly-rent'
+
+    const result = validateAppData(workspace)
+    expect(result.valid).toBe(true)
+    if (result.valid) expect(result.data.expenses[0]?.recurringRuleId).toBe('monthly-rent')
+  })
 })
