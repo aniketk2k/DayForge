@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import {
   BarChart3,
   CircleDollarSign,
@@ -18,11 +18,12 @@ import {
   TodaySummaryCard,
   TotalExpensesCard,
 } from '../components/expenses/ExpenseOverview'
-import { AnalyticsInsights } from '../components/analytics/AnalyticsInsights'
-import { ExpenseManagement } from '../components/expenses/ExpenseManagement'
-import { HabitManagement } from '../components/habits/HabitManagement'
-import { YearlyOverview } from '../components/yearly/YearlyOverview'
-import { SettingsPanel } from '../components/settings/SettingsPanel'
+import { ErrorBoundary } from '../components/common/ErrorBoundary'
+const AnalyticsInsights = lazy(() => import('../components/analytics/AnalyticsInsights').then((module) => ({ default: module.AnalyticsInsights })))
+const ExpenseManagement = lazy(() => import('../components/expenses/ExpenseManagement').then((module) => ({ default: module.ExpenseManagement })))
+const HabitManagement = lazy(() => import('../components/habits/HabitManagement').then((module) => ({ default: module.HabitManagement })))
+const YearlyOverview = lazy(() => import('../components/yearly/YearlyOverview').then((module) => ({ default: module.YearlyOverview })))
+const SettingsPanel = lazy(() => import('../components/settings/SettingsPanel').then((module) => ({ default: module.SettingsPanel })))
 
 type PlaceholderPageProps = {
   page: string
@@ -226,18 +227,18 @@ export function PlaceholderPage({ page, monthLabel, month, onSelectMonth }: Plac
     page === 'Dashboard' ? (
       <DashboardView month={month} />
     ) : page === 'Habits' ? (
-      <HabitManagement month={month} />
+      <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading habits...</div>}><HabitManagement month={month} /></Suspense>
     ) : page === 'Expenses' ? (
-      <ExpenseManagement month={month} />
+      <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading expenses...</div>}><ExpenseManagement month={month} /></Suspense>
     ) : page === 'Analytics' ? (
       <>
         <HabitAnalytics month={month} />
-        <AnalyticsInsights month={month} />
+        <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading analytics...</div>}><AnalyticsInsights month={month} /></Suspense>
       </>
     ) : page === 'Yearly Overview' && onSelectMonth ? (
-      <YearlyOverview month={month} onSelectMonth={onSelectMonth} />
+      <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading yearly overview...</div>}><YearlyOverview month={month} onSelectMonth={onSelectMonth} /></Suspense>
     ) : page === 'Settings' ? (
-      <SettingsPanel />
+      <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading settings...</div>}><SettingsPanel /></Suspense>
     ) : null
 
   return (
@@ -252,7 +253,7 @@ export function PlaceholderPage({ page, monthLabel, month, onSelectMonth }: Plac
           <p className="mt-4 max-w-xl text-base leading-7 text-[var(--text-muted)]">Everything here is connected to your locally persisted workspace.</p>
         </section>
       ) : null}
-      {phaseContent}
+      <ErrorBoundary key={`${page}-${monthLabel}`} resetKey={`${page}-${monthLabel}`}>{phaseContent}</ErrorBoundary>
     </div>
   )
 }

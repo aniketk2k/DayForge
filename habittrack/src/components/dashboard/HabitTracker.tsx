@@ -1,14 +1,68 @@
 import { format, isToday } from 'date-fns'
 import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { memo, useMemo } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useAppData } from '../../hooks/useAppData'
 import { dateKey, getMonthWeeks } from '../../utils/dateUtils'
+import type { Habit } from '../../types/app'
+
+type HabitRowProps = {
+  habit: Habit
+  habitIndex: number
+  days: Date[]
+  completedLogs: Set<string>
+  onToggle: (habitId: string, date: string) => void
+}
+
+const HabitRow = memo(function HabitRow({ habit, habitIndex, days, completedLogs, onToggle }: HabitRowProps) {
+  const completed = days.reduce((total, day) => total + (completedLogs.has(`${habit.id}:${dateKey(day)}`) ? 1 : 0), 0)
+  const progress = Math.min(100, Math.round((completed / habit.monthlyTarget) * 100))
+
+  return (
+    <tr>
+      <td className="sticky left-0 z-10 bg-[var(--panel)] px-1 py-1.5 text-center text-xs text-[var(--text-muted)]">{habitIndex + 1}</td>
+      <th className="sticky left-6 z-10 bg-[var(--panel)] px-2 py-1.5 text-left" scope="row">
+        <span className="flex items-center gap-2.5 text-xs font-medium text-[var(--text-strong)]">
+          <span className="text-base" aria-hidden="true">{habit.icon}</span>
+          <span className="truncate">{habit.name}</span>
+        </span>
+      </th>
+      <td className="px-2 py-1.5 text-center text-xs text-[var(--text-strong)]">{habit.monthlyTarget}</td>
+      {days.map((day) => {
+        const dayKey = dateKey(day)
+        const isCurrent = isToday(day)
+        const done = completedLogs.has(`${habit.id}:${dayKey}`)
+        return (
+          <td className={`px-0 py-1.5 text-center ${isCurrent ? 'today-column' : ''}`} key={dayKey}>
+            <button className={`habit-cell ${done ? 'habit-cell-complete' : ''}`} style={done ? { backgroundColor: habit.color, borderColor: habit.color } : {}} type="button" onClick={() => onToggle(habit.id, dayKey)} aria-label={`${habit.name}, ${format(day, 'MMMM d, yyyy')}, ${done ? 'completed' : 'not completed'}`} aria-pressed={done}>
+              {done ? <Check size={11} strokeWidth={3.5} /> : null}
+            </button>
+          </td>
+        )
+      })}
+      <td className="px-2 py-1.5">
+        <div className="flex items-center gap-1.5">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--track)]"><div className="h-full rounded-full" style={{ width: `${progress}%`, backgroundColor: habit.color }} /></div>
+          <span className="w-8 text-right text-[10px] text-[var(--text-strong)]">{progress}%</span>
+        </div>
+      </td>
+      <td className="px-2 py-1.5 text-center text-[11px] text-[var(--text-muted)]">{completed}/{habit.monthlyTarget}</td>
+    </tr>
+  )
+})
 
 export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday }: { month: Date; onPreviousMonth?: () => void; onNextMonth?: () => void; onToday?: () => void }) {
   const { data, toggleHabitLog } = useAppData()
-  const habits = data.habits.filter((habit) => habit.active).sort((a, b) => a.order - b.order)
-  const weeks = getMonthWeeks(month)
-  const days = weeks.flat()
+  const habits = useMemo(
+    () => data.habits.filter((habit) => habit.active).sort((a, b) => a.order - b.order),
+    [data.habits],
+  )
+  const weeks = useMemo(() => getMonthWeeks(month), [month])
+  const days = useMemo(() => weeks.flat(), [weeks])
+  const completedLogs = useMemo(
+    () => new Set(data.habitLogs.filter((log) => log.completed).map((log) => `${log.habitId}:${log.date}`)),
+    [data.habitLogs],
+  )
 
   return (
     <section className="card overflow-hidden">
@@ -65,41 +119,9 @@ export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday }: {
             </tr>
           </thead>
           <tbody>
-            {habits.map((habit, habitIndex) => {
-              const completed = days.filter((day) => data.habitLogs.some((log) => log.habitId === habit.id && log.date === dateKey(day) && log.completed)).length
-              const progress = Math.min(100, Math.round((completed / habit.monthlyTarget) * 100))
-              return (
-                <tr key={habit.id}>
-                  <td className="sticky left-0 z-10 bg-[var(--panel)] px-1 py-1.5 text-center text-xs text-[var(--text-muted)]">{habitIndex + 1}</td>
-                  <th className="sticky left-6 z-10 bg-[var(--panel)] px-2 py-1.5 text-left" scope="row">
-                    <span className="flex items-center gap-2.5 text-xs font-medium text-[var(--text-strong)]">
-                      <span className="text-base" aria-hidden="true">{habit.icon}</span>
-                      <span className="truncate">{habit.name}</span>
-                    </span>
-                  </th>
-                  <td className="px-2 py-1.5 text-center text-xs text-[var(--text-strong)]">{habit.monthlyTarget}</td>
-                  {days.map((day) => {
-                    const dayKey = dateKey(day)
-                    const isCurrent = isToday(day)
-                    const done = data.habitLogs.some((log) => log.habitId === habit.id && log.date === dayKey && log.completed)
-                    return (
-                      <td className={`px-0 py-1.5 text-center ${isCurrent ? 'today-column' : ''}`} key={dayKey}>
-                        <button className={`habit-cell ${done ? 'habit-cell-complete' : ''}`} style={done ? { backgroundColor: habit.color, borderColor: habit.color } : {}} type="button" onClick={() => toggleHabitLog(habit.id, dayKey)} aria-label={`${habit.name}, ${format(day, 'MMMM d, yyyy')}, ${done ? 'completed' : 'not completed'}`} aria-pressed={done}>
-                          {done ? <Check size={11} strokeWidth={3.5} /> : null}
-                        </button>
-                      </td>
-                    )
-                  })}
-                  <td className="px-2 py-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--track)]"><div className="h-full rounded-full" style={{ width: `${progress}%`, backgroundColor: habit.color }} /></div>
-                      <span className="w-8 text-right text-[10px] text-[var(--text-strong)]">{progress}%</span>
-                    </div>
-                  </td>
-                  <td className="px-2 py-1.5 text-center text-[11px] text-[var(--text-muted)]">{completed}/{habit.monthlyTarget}</td>
-                </tr>
-              )
-            })}
+            {habits.map((habit, habitIndex) => (
+              <HabitRow key={habit.id} habit={habit} habitIndex={habitIndex} days={days} completedLogs={completedLogs} onToggle={toggleHabitLog} />
+            ))}
           </tbody>
         </table>
         {habits.length === 0 ? <div className="p-10 text-center text-sm text-[var(--text-muted)]">No active habits yet. Add your first habit from the Habits page.</div> : null}

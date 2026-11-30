@@ -1,18 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createDemoData, createEmptyData } from '../data/demoData'
 import type { AppData, Expense, Habit } from '../types/app'
 import { AppDataContext } from './appData'
-
-const STORAGE_KEY = 'habittrack-data'
-
-function isAppData(value: unknown): value is AppData {
-  if (!value || typeof value !== 'object') return false
-  const candidate = value as Partial<AppData>
-  return Array.isArray(candidate.habits)
-    && Array.isArray(candidate.habitLogs)
-    && Array.isArray(candidate.expenses)
-    && Boolean(candidate.settings)
-}
+import { APP_DATA_SCHEMA_VERSION, STORAGE_KEY, STORAGE_SCHEMA_VERSION_KEY, migrateAppData } from '../utils/storageSchema'
 
 function loadInitialData(): AppData {
   const storedData = localStorage.getItem(STORAGE_KEY)
@@ -20,7 +10,11 @@ function loadInitialData(): AppData {
 
   try {
     const parsedData: unknown = JSON.parse(storedData)
-    return isAppData(parsedData) ? parsedData : createDemoData()
+    const storedVersion = Number(localStorage.getItem(STORAGE_SCHEMA_VERSION_KEY) ?? '0')
+    const result = migrateAppData(parsedData, storedVersion)
+    if (!result.valid) return createDemoData()
+    localStorage.setItem(STORAGE_SCHEMA_VERSION_KEY, String(APP_DATA_SCHEMA_VERSION))
+    return result.data
   } catch {
     return createDemoData()
   }
@@ -32,11 +26,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    localStorage.setItem(STORAGE_SCHEMA_VERSION_KEY, String(APP_DATA_SCHEMA_VERSION))
   }, [data])
 
-  const resetDemoData = () => setData(createDemoData())
+  const resetDemoData = useCallback(() => setData(createDemoData()), [])
 
-  const addHabit = (habit: Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'>) => {
+  const addHabit = useCallback((habit: Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'>) => {
     setData((current) => ({
       ...current,
       habits: [...current.habits, {
@@ -47,25 +42,25 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       }],
     }))
-  }
+  }, [])
 
-  const updateHabit = (habitId: string, updates: Partial<Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'>>) => {
+  const updateHabit = useCallback((habitId: string, updates: Partial<Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'>>) => {
     setData((current) => ({ ...current, habits: current.habits.map((habit) => habit.id === habitId ? { ...habit, ...updates } : habit) }))
-  }
+  }, [])
 
-  const deleteHabit = (habitId: string) => {
+  const deleteHabit = useCallback((habitId: string) => {
     setData((current) => ({
       ...current,
       habits: current.habits.filter((habit) => habit.id !== habitId),
       habitLogs: current.habitLogs.filter((log) => log.habitId !== habitId),
     }))
-  }
+  }, [])
 
-  const toggleHabitArchive = (habitId: string) => {
+  const toggleHabitArchive = useCallback((habitId: string) => {
     setData((current) => ({ ...current, habits: current.habits.map((habit) => habit.id === habitId ? { ...habit, active: !habit.active } : habit) }))
-  }
+  }, [])
 
-  const reorderHabits = (fromIndex: number, toIndex: number) => {
+  const reorderHabits = useCallback((fromIndex: number, toIndex: number) => {
     setData((current) => {
       const habits = [...current.habits]
       const [movedHabit] = habits.splice(fromIndex, 1)
@@ -73,9 +68,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       habits.splice(toIndex, 0, movedHabit)
       return { ...current, habits: habits.map((habit, index) => ({ ...habit, order: index })) }
     })
-  }
+  }, [])
 
-  const toggleHabitLog = (habitId: string, date: string) => {
+  const toggleHabitLog = useCallback((habitId: string, date: string) => {
     setData((current) => {
       const existingLog = current.habitLogs.find((log) => log.habitId === habitId && log.date === date)
       if (existingLog) {
@@ -83,30 +78,48 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       }
       return { ...current, habitLogs: [...current.habitLogs, { id: `log-${habitId}-${date}`, habitId, date, completed: true }] }
     })
-  }
+  }, [])
 
-  const addExpense = (expense: Pick<Expense, 'date' | 'amount' | 'category' | 'description'>) => {
+  const addExpense = useCallback((expense: Pick<Expense, 'date' | 'amount' | 'category' | 'description'>) => {
     setData((current) => ({ ...current, expenses: [...current.expenses, { ...expense, id: `expense-${Date.now()}`, createdAt: new Date().toISOString() }] }))
-  }
+  }, [])
 
-  const updateExpense = (expenseId: string, updates: Partial<Pick<Expense, 'date' | 'amount' | 'category' | 'description'>>) => {
+  const updateExpense = useCallback((expenseId: string, updates: Partial<Pick<Expense, 'date' | 'amount' | 'category' | 'description'>>) => {
     setData((current) => ({ ...current, expenses: current.expenses.map((expense) => expense.id === expenseId ? { ...expense, ...updates } : expense) }))
-  }
+  }, [])
 
-  const deleteExpense = (expenseId: string) => {
+  const deleteExpense = useCallback((expenseId: string) => {
     setData((current) => ({ ...current, expenses: current.expenses.filter((expense) => expense.id !== expenseId) }))
-  }
+  }, [])
 
-  const replaceData = (value: unknown) => {
-    if (!isAppData(value)) return false
-    setData(value)
+  const replaceData = useCallback((value: unknown) => {
+    const result = migrateAppData(value, APP_DATA_SCHEMA_VERSION)
+    if (!result.valid) return false
+    setData(result.data)
     return true
-  }
+  }, [])
 
-  const chooseFirstRun = (mode: 'demo' | 'empty') => {
+  const chooseFirstRun = useCallback((mode: 'demo' | 'empty') => {
     setData(mode === 'demo' ? createDemoData() : createEmptyData())
     setIsFirstRun(false)
-  }
+  }, [])
 
-  return <AppDataContext.Provider value={{ data, resetDemoData, addHabit, updateHabit, deleteHabit, toggleHabitArchive, reorderHabits, toggleHabitLog, addExpense, updateExpense, deleteExpense, replaceData, isFirstRun, chooseFirstRun }}>{children}</AppDataContext.Provider>
+  const value = useMemo(() => ({
+    data,
+    resetDemoData,
+    addHabit,
+    updateHabit,
+    deleteHabit,
+    toggleHabitArchive,
+    reorderHabits,
+    toggleHabitLog,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+    replaceData,
+    isFirstRun,
+    chooseFirstRun,
+  }), [data, resetDemoData, addHabit, updateHabit, deleteHabit, toggleHabitArchive, reorderHabits, toggleHabitLog, addExpense, updateExpense, deleteExpense, replaceData, isFirstRun, chooseFirstRun])
+
+  return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>
 }
