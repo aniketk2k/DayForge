@@ -4,7 +4,7 @@ import { useState, type ChangeEvent } from 'react'
 import { useAppData } from '../../hooks/useAppData'
 import { useToast } from '../../hooks/useToast'
 import { ConfirmDialog } from '../common/ConfirmDialog'
-import { APP_DATA_SCHEMA_VERSION, validateAppData } from '../../utils/storageSchema'
+import { APP_DATA_SCHEMA_VERSION, migrateAppData } from '../../utils/storageSchema'
 
 export function SettingsPanel() {
   const { data, resetDemoData, replaceData } = useAppData()
@@ -33,16 +33,18 @@ export function SettingsPanel() {
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as unknown
-        const backup = typeof parsed === 'object' && parsed !== null && 'data' in parsed
-          ? (parsed as { data: unknown }).data
-          : parsed
-        const result = validateAppData(backup)
+        const isEnvelope = typeof parsed === 'object' && parsed !== null && 'data' in parsed
+        const backup = isEnvelope ? (parsed as { data: unknown }).data : parsed
+        const version = isEnvelope && 'schemaVersion' in parsed && typeof parsed.schemaVersion === 'number'
+          ? parsed.schemaVersion
+          : 0
+        const result = migrateAppData(backup, version)
         if (!result.valid) {
           showToast(`Invalid backup: ${result.errors.slice(0, 2).join(' ')}`, 'error')
           event.target.value = ''
           return
         }
-        const valid = replaceData(result.data)
+        const valid = replaceData(result.data, APP_DATA_SCHEMA_VERSION)
         showToast(valid ? 'Backup restored.' : 'Invalid HabitTrack backup.', valid ? 'success' : 'error')
       } catch {
         showToast('The file is not valid JSON.', 'error')

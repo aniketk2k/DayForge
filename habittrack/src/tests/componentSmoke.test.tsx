@@ -6,6 +6,7 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import { HabitTracker } from '../components/dashboard/HabitTracker'
+import { DashboardJournal } from '../components/dashboard/DashboardJournal'
 import { AppDataProvider } from '../context/AppDataProvider'
 import { ToastProvider } from '../context/ToastProvider'
 import { HabitManagement } from '../components/habits/HabitManagement'
@@ -52,8 +53,22 @@ describe('component smoke tests', () => {
     render(<ToastProvider><AppDataProvider><HabitManagement month={new Date(2026, 8, 1)} /></AppDataProvider></ToastProvider>)
     fireEvent.click(screen.getByRole('button', { name: 'Add habit' }))
     fireEvent.change(screen.getByLabelText('Habit name'), { target: { value: 'Evening walk' } })
+    fireEvent.change(screen.getByLabelText('Weekly target (optional)'), { target: { value: '3' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Group' }), { target: { value: 'Health' } })
+    fireEvent.change(screen.getByLabelText('Tags (comma-separated)'), { target: { value: 'outside, wellbeing' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create habit' }))
     expect(screen.getByText('Evening walk')).toBeInTheDocument()
+    const savedHabit = JSON.parse(localStorage.getItem('habittrack-data') ?? '{}').habits.find((habit: { name: string }) => habit.name === 'Evening walk')
+    expect(savedHabit).toMatchObject({ weeklyTarget: 3, group: 'Health', tags: ['outside', 'wellbeing'] })
+  })
+
+  it('saves daily reflections to the persisted workspace', () => {
+    render(<ToastProvider><AppDataProvider><DashboardJournal /></AppDataProvider></ToastProvider>)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Daily reflection' }), { target: { value: 'A focused and balanced day.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save reflection' }))
+    const data = JSON.parse(localStorage.getItem('habittrack-data') ?? '{}')
+    expect(data.journalEntries).toHaveLength(1)
+    expect(data.journalEntries[0].content).toBe('A focused and balanced day.')
   })
 
   it('filters expenses by search text and category', () => {

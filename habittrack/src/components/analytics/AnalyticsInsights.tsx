@@ -1,18 +1,21 @@
 import { Flame, Medal, TrendingDown, TrendingUp } from 'lucide-react'
-import { format } from 'date-fns'
+import { format, startOfMonth } from 'date-fns'
 import type { ReactNode } from 'react'
 import { useAppData } from '../../hooks/useAppData'
 import { calculateExpenseAnalytics, formatINR } from '../../utils/expenseCalculations'
 import { calculateHabitAnalytics } from '../../utils/habitCalculations'
 import { calculateHabitStreaks } from '../../utils/streakCalculations'
+import { useState } from 'react'
 
-export function AnalyticsInsights({ month }: { month: Date }) {
-  const { data } = useAppData()
+export function AnalyticsInsights({ month, onSelectMonth }: { month: Date; onSelectMonth?: (month: Date) => void }) {
+  const { data, saveAnalyticsView, deleteAnalyticsView } = useAppData()
+  const [viewName, setViewName] = useState('')
+  const [asOf] = useState(() => new Date())
   const habitAnalytics = calculateHabitAnalytics(data.habits, data.habitLogs, month)
   const expenseAnalytics = calculateExpenseAnalytics(data.expenses, month)
   const streaks = data.habits
     .filter((habit) => habit.active)
-    .map((habit) => ({ habit, streak: calculateHabitStreaks(habit.id, data.habitLogs) }))
+    .map((habit) => ({ habit, streak: calculateHabitStreaks(habit.id, data.habitLogs, habit, data.habitProtections, asOf) }))
     .sort((a, b) => b.streak.longest - a.streak.longest)
   const highestDay = expenseAnalytics.daily.reduce((highest, day) => day.amount > highest.amount ? day : highest, { day: 0, date: '', amount: 0 })
   const bestHabit = habitAnalytics.leaderboard[0]
@@ -26,6 +29,47 @@ export function AnalyticsInsights({ month }: { month: Date }) {
         <InsightCard label="Needs attention" value={`${worstHabit?.percentage ?? 0}%`} detail={worstHabit?.habit.name ?? 'No active habits'} icon={<TrendingDown className="text-rose-400" size={18} />} />
         <InsightCard label="Highest spend" value={formatINR(highestDay.amount)} detail={highestDay.day ? `${format(month, 'MMMM')} ${highestDay.day}` : 'No expenses'} icon={<Medal className="text-amber-400" size={18} />} />
       </div>
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-5" aria-labelledby="milestone-heading">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-400">Momentum</p>
+        <h2 id="milestone-heading" className="mt-1 text-lg font-semibold text-[var(--text-strong)]">Streak milestones</h2>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {[7, 30, 100].map((milestone) => {
+            const earnedBy = streaks.find((item) => item.streak.longest >= milestone)
+            return <span className={`rounded-full border px-3 py-1.5 text-xs ${earnedBy ? 'border-amber-400/40 bg-amber-400/10 text-amber-300' : 'border-[var(--border)] text-[var(--text-muted)]'}`} key={milestone} title={earnedBy ? `Earned by ${earnedBy.habit.name}` : `Complete a ${milestone}-day streak to earn this badge`}>
+              {earnedBy ? '🏅' : '○'} {milestone}-day streak{earnedBy ? ` · ${earnedBy.habit.name}` : ''}
+            </span>
+          })}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--panel)] p-5" aria-labelledby="saved-views-heading">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">Saved views</p>
+            <h2 id="saved-views-heading" className="mt-1 text-lg font-semibold text-[var(--text-strong)]">Analytics shortcuts</h2>
+          </div>
+          <form className="flex gap-2" onSubmit={(event) => {
+            event.preventDefault()
+            if (!viewName.trim()) return
+            saveAnalyticsView(viewName, format(startOfMonth(month), 'yyyy-MM-dd'))
+            setViewName('')
+          }}>
+            <label className="sr-only" htmlFor="saved-view-name">Saved view name</label>
+            <input id="saved-view-name" className="field !w-44" value={viewName} onChange={(event) => setViewName(event.target.value)} placeholder="Name this month" />
+            <button className="btn-primary" type="submit">Save month</button>
+          </form>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {data.savedAnalyticsViews.map((view) => (
+            <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--panel-soft)] pl-3 pr-1 py-1" key={view.id}>
+              <button className="text-xs font-semibold text-[var(--text-strong)]" type="button" onClick={() => onSelectMonth?.(new Date(`${view.month}T12:00:00`))}>{view.name}</button>
+              <button className="icon-button !size-6" type="button" aria-label={`Delete saved view ${view.name}`} onClick={() => deleteAnalyticsView(view.id)}>x</button>
+            </div>
+          ))}
+          {data.savedAnalyticsViews.length === 0 ? <p className="text-xs text-[var(--text-muted)]">Save a month to jump back to its analytics later.</p> : null}
+        </div>
+      </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="rounded-3xl border border-[var(--border)] bg-[var(--panel)] p-5 shadow-[var(--shadow)] sm:p-6">

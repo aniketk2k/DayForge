@@ -1,22 +1,26 @@
 import { format, isToday } from 'date-fns'
 import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { memo, useMemo } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useAppData } from '../../hooks/useAppData'
 import { dateKey, getMonthWeeks } from '../../utils/dateUtils'
 import type { Habit } from '../../types/app'
+import { isHabitScheduledOnDate } from '../../utils/habitSchedule'
 
 type HabitRowProps = {
   habit: Habit
   habitIndex: number
   days: Date[]
+  goal: number
   completedLogs: Set<string>
   onToggle: (habitId: string, date: string) => void
+  protections: Map<string, 'freeze' | 'grace'>
 }
 
-const HabitRow = memo(function HabitRow({ habit, habitIndex, days, completedLogs, onToggle }: HabitRowProps) {
-  const completed = days.reduce((total, day) => total + (completedLogs.has(`${habit.id}:${dateKey(day)}`) ? 1 : 0), 0)
-  const progress = Math.min(100, Math.round((completed / habit.monthlyTarget) * 100))
+const HabitRow = memo(function HabitRow({ habit, habitIndex, days, goal, completedLogs, onToggle, protections }: HabitRowProps) {
+  const completed = days.reduce((total, day) => total + (isHabitScheduledOnDate(habit, day) && completedLogs.has(`${habit.id}:${dateKey(day)}`) ? 1 : 0), 0)
+  const progress = goal === 0 ? 0 : Math.min(100, Math.round((completed / goal) * 100))
+  const targetLabel = habit.weeklyTarget === undefined ? `${habit.monthlyTarget}/mo` : `${habit.weeklyTarget}/wk`
 
   return (
     <tr>
@@ -27,15 +31,17 @@ const HabitRow = memo(function HabitRow({ habit, habitIndex, days, completedLogs
           <span className="truncate">{habit.name}</span>
         </span>
       </th>
-      <td className="px-2 py-1.5 text-center text-xs text-[var(--text-strong)]">{habit.monthlyTarget}</td>
+      <td className="px-2 py-1.5 text-center text-xs text-[var(--text-strong)]">{targetLabel}</td>
       {days.map((day) => {
         const dayKey = dateKey(day)
         const isCurrent = isToday(day)
         const done = completedLogs.has(`${habit.id}:${dayKey}`)
+        const scheduled = isHabitScheduledOnDate(habit, day)
+        const protection = protections.get(`${habit.id}:${dayKey}`)
         return (
           <td className={`px-0 py-1.5 text-center ${isCurrent ? 'today-column' : ''}`} key={dayKey}>
-            <button className={`habit-cell ${done ? 'habit-cell-complete' : ''}`} style={done ? { backgroundColor: habit.color, borderColor: habit.color } : {}} type="button" onClick={() => onToggle(habit.id, dayKey)} aria-label={`${habit.name}, ${format(day, 'MMMM d, yyyy')}, ${done ? 'completed' : 'not completed'}`} aria-pressed={done}>
-              {done ? <Check size={11} strokeWidth={3.5} /> : null}
+            <button className={`habit-cell ${done ? 'habit-cell-complete' : ''}`} style={done ? { backgroundColor: habit.color, borderColor: habit.color } : {}} type="button" onClick={() => onToggle(habit.id, dayKey)} disabled={!scheduled} aria-label={`${habit.name}, ${format(day, 'MMMM d, yyyy')}, ${done ? 'completed' : protection ? `${protection} day` : scheduled ? 'not completed' : 'rest day'}`} aria-pressed={done}>
+              {done ? <Check size={11} strokeWidth={3.5} /> : protection ? <span aria-hidden="true">·</span> : null}
             </button>
           </td>
         )
@@ -46,16 +52,19 @@ const HabitRow = memo(function HabitRow({ habit, habitIndex, days, completedLogs
           <span className="w-8 text-right text-[10px] text-[var(--text-strong)]">{progress}%</span>
         </div>
       </td>
-      <td className="px-2 py-1.5 text-center text-[11px] text-[var(--text-muted)]">{completed}/{habit.monthlyTarget}</td>
+      <td className="px-2 py-1.5 text-center text-[11px] text-[var(--text-muted)]">{completed}/{goal}</td>
     </tr>
   )
 })
 
-export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday }: { month: Date; onPreviousMonth?: () => void; onNextMonth?: () => void; onToday?: () => void }) {
+export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday, groupFilter = 'All', tagFilter = 'All' }: { month: Date; onPreviousMonth?: () => void; onNextMonth?: () => void; onToday?: () => void; groupFilter?: string; tagFilter?: string }) {
   const { data, toggleHabitLog } = useAppData()
+  const [celebration, setCelebration] = useState('')
   const habits = useMemo(
-    () => data.habits.filter((habit) => habit.active).sort((a, b) => a.order - b.order),
-    [data.habits],
+    () => data.habits.filter((habit) => habit.active
+      && (groupFilter === 'All' || habit.group === groupFilter)
+      && (tagFilter === 'All' || habit.tags?.includes(tagFilter))).sort((a, b) => a.order - b.order),
+    [data.habits, groupFilter, tagFilter],
   )
   const weeks = useMemo(() => getMonthWeeks(month), [month])
   const days = useMemo(() => weeks.flat(), [weeks])
@@ -63,6 +72,21 @@ export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday }: {
     () => new Set(data.habitLogs.filter((log) => log.completed).map((log) => `${log.habitId}:${log.date}`)),
     [data.habitLogs],
   )
+  const protections = useMemo(
+    () => new Map(data.habitProtections.map((protection) => [`${protection.habitId}:${protection.date}`, protection.kind])),
+    [data.habitProtections],
+  )
+  const handleToggle = useCallback((habitId: string, date: string) => {
+    const alreadyCompleted = completedLogs.has(`${habitId}:${date}`)
+    if (!alreadyCompleted) {
+      const count = data.habitLogs.filter((log) => log.habitId === habitId && log.completed).length + 1
+      if ([7, 30, 100].includes(count)) {
+        const habit = habits.find((item) => item.id === habitId)
+        setCelebration(`${habit?.name ?? 'Habit'} reached ${count} completions!`)
+      }
+    }
+    toggleHabitLog(habitId, date)
+  }, [completedLogs, data.habitLogs, habits, toggleHabitLog])
 
   return (
     <section className="card overflow-hidden">
@@ -120,11 +144,21 @@ export function HabitTracker({ month, onPreviousMonth, onNextMonth, onToday }: {
           </thead>
           <tbody>
             {habits.map((habit, habitIndex) => (
-              <HabitRow key={habit.id} habit={habit} habitIndex={habitIndex} days={days} completedLogs={completedLogs} onToggle={toggleHabitLog} />
+              <HabitRow
+                key={habit.id}
+                habit={habit}
+                habitIndex={habitIndex}
+                days={days}
+                goal={habit.weeklyTarget === undefined ? Math.min(habit.monthlyTarget, days.filter((day) => isHabitScheduledOnDate(habit, day)).length) : weeks.reduce((total, week) => total + Math.min(habit.weeklyTarget ?? 0, week.filter((day) => isHabitScheduledOnDate(habit, day)).length), 0)}
+                completedLogs={completedLogs}
+                onToggle={handleToggle}
+                protections={protections}
+              />
             ))}
           </tbody>
         </table>
         {habits.length === 0 ? <div className="p-10 text-center text-sm text-[var(--text-muted)]">No active habits yet. Add your first habit from the Habits page.</div> : null}
+        <p className="sr-only" aria-live="polite">{celebration}</p>
       </div>
     </section>
   )

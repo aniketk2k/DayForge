@@ -13,9 +13,11 @@ type AnalyticsSection = 'all' | 'kpis' | 'charts' | 'side'
 const chartTooltipStyle = { background: '#102238', border: '1px solid #2b4662', borderRadius: 12, color: '#f8fafc' }
 const axisTick = { fill: 'var(--text-muted)', fontSize: 10 }
 
-export function HabitAnalytics({ month, section = 'all' }: { month: Date; section?: AnalyticsSection }) {
+export function HabitAnalytics({ month, section = 'all', groupFilter = 'All', tagFilter = 'All' }: { month: Date; section?: AnalyticsSection; groupFilter?: string; tagFilter?: string }) {
   const { data } = useAppData()
-  const analytics = calculateHabitAnalytics(data.habits, data.habitLogs, month)
+  const filteredHabits = data.habits.filter((habit) => (groupFilter === 'All' || habit.group === groupFilter)
+    && (tagFilter === 'All' || habit.tags?.includes(tagFilter)))
+  const analytics = calculateHabitAnalytics(filteredHabits, data.habitLogs, month)
   const showKpis = section === 'all' || section === 'kpis'
   const showCharts = section === 'all' || section === 'charts'
   const showSide = section === 'all' || section === 'side'
@@ -241,7 +243,7 @@ function SideSections({ analytics }: { analytics: HabitAnalyticsData }) {
 
 function Leaderboard({ items }: { items: HabitRanking[] }) {
   const [sortMode, setSortMode] = useState<SortMode>('percentage')
-  const sorted = [...items].sort((a, b) => sortMode === 'completed' ? b.completed - a.completed : sortMode === 'remaining' ? a.remaining - b.remaining : sortMode === 'goal' ? b.habit.monthlyTarget - a.habit.monthlyTarget : b.percentage - a.percentage || b.completed - a.completed).slice(0, 10)
+  const sorted = [...items].sort((a, b) => sortMode === 'completed' ? b.completed - a.completed : sortMode === 'remaining' ? a.remaining - b.remaining : sortMode === 'goal' ? (b.habit.weeklyTarget ?? b.habit.monthlyTarget) - (a.habit.weeklyTarget ?? a.habit.monthlyTarget) : b.percentage - a.percentage || b.completed - a.completed).slice(0, 10)
   return (
     <>
       <div className="flex items-center justify-between">

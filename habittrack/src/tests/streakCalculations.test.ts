@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HabitLog } from '../types/app'
+import type { Habit, HabitLog, HabitProtection } from '../types/app'
 import { calculateHabitStreaks } from '../utils/streakCalculations'
 
 const logs: HabitLog[] = [
@@ -19,5 +19,31 @@ describe('habit streak calculations', () => {
   it('ignores incomplete logs and returns zero for no completions', () => {
     expect(calculateHabitStreaks('missing', logs)).toEqual({ current: 0, longest: 0 })
     expect(calculateHabitStreaks('habit', [...logs, { id: '7', habitId: 'habit', date: '2026-09-07', completed: false }])).toEqual({ current: 2, longest: 3 })
+  })
+
+  it('keeps scheduled-day streaks across weekly rest days', () => {
+    const habit: Habit = {
+      id: 'habit',
+      name: 'Habit',
+      icon: 'H',
+      color: '#fff',
+      monthlyTarget: 20,
+      scheduledWeekdays: [2, 4],
+      order: 0,
+      active: true,
+      createdAt: '',
+    }
+    const scheduledLogs: HabitLog[] = [
+      { id: 'tue', habitId: 'habit', date: '2026-09-01', completed: true },
+      { id: 'thu', habitId: 'habit', date: '2026-09-03', completed: true },
+    ]
+    expect(calculateHabitStreaks('habit', scheduledLogs, habit, [], new Date(2026, 8, 3))).toEqual({ current: 2, longest: 2 })
+  })
+
+  it('uses freeze and grace dates to preserve a scheduled streak', () => {
+    const protections: HabitProtection[] = [
+      { id: 'freeze', habitId: 'habit', date: '2026-09-02', kind: 'freeze' },
+    ]
+    expect(calculateHabitStreaks('habit', logs.slice(0, 3), undefined, protections, new Date(2026, 8, 3))).toEqual({ current: 3, longest: 3 })
   })
 })

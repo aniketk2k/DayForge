@@ -55,6 +55,9 @@ export function createDemoData(): AppData {
     habits,
     habitLogs: createDemoLogs(habits),
     expenses: demoExpenses.map((expense) => ({ ...expense })),
+    habitProtections: [],
+    journalEntries: [],
+    savedAnalyticsViews: [],
     settings: { theme: 'dark', currency: 'INR' },
   }
 }
@@ -64,6 +67,9 @@ export function createEmptyData(): AppData {
     habits: [],
     habitLogs: [],
     expenses: [],
+    habitProtections: [],
+    journalEntries: [],
+    savedAnalyticsViews: [],
     settings: { theme: 'dark', currency: 'INR' },
   }
 }

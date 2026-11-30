@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createDemoData, createEmptyData } from '../data/demoData'
-import type { AppData, Expense, Habit } from '../types/app'
+import type { AppData, Expense, Habit, HabitProtection } from '../types/app'
 import { AppDataContext } from './appData'
 import { APP_DATA_SCHEMA_VERSION, STORAGE_KEY, STORAGE_SCHEMA_VERSION_KEY, migrateAppData } from '../utils/storageSchema'
+
+function createId(prefix: string): string {
+  const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return `${prefix}-${id}`
+}
 
 function loadInitialData(): AppData {
   const storedData = localStorage.getItem(STORAGE_KEY)
@@ -31,12 +36,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = useCallback(() => setData(createDemoData()), [])
 
-  const addHabit = useCallback((habit: Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'>) => {
+  const addHabit = useCallback((habit: Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'> & Partial<Omit<Habit, 'id' | 'name' | 'icon' | 'color' | 'monthlyTarget' | 'order' | 'active' | 'createdAt'>>) => {
     setData((current) => ({
       ...current,
       habits: [...current.habits, {
         ...habit,
-        id: `habit-${Date.now()}`,
+        id: createId('habit'),
         order: current.habits.length,
         active: true,
         createdAt: new Date().toISOString(),
@@ -44,7 +49,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
-  const updateHabit = useCallback((habitId: string, updates: Partial<Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'>>) => {
+  const updateHabit = useCallback((habitId: string, updates: Partial<Omit<Habit, 'id' | 'order' | 'active' | 'createdAt'>>) => {
     setData((current) => ({ ...current, habits: current.habits.map((habit) => habit.id === habitId ? { ...habit, ...updates } : habit) }))
   }, [])
 
@@ -53,6 +58,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ...current,
       habits: current.habits.filter((habit) => habit.id !== habitId),
       habitLogs: current.habitLogs.filter((log) => log.habitId !== habitId),
+      habitProtections: current.habitProtections.filter((protection) => protection.habitId !== habitId),
     }))
   }, [])
 
@@ -80,8 +86,46 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const setHabitProtection = useCallback((habitId: string, date: string, kind: HabitProtection['kind'] | null) => {
+    setData((current) => {
+      const withoutDate = current.habitProtections.filter((protection) => !(protection.habitId === habitId && protection.date === date))
+      return {
+        ...current,
+        habitProtections: kind ? [...withoutDate, { id: `protection-${habitId}-${date}`, habitId, date, kind }] : withoutDate,
+      }
+    })
+  }, [])
+
+  const saveJournalEntry = useCallback((date: string, content: string) => {
+    setData((current) => ({
+      ...current,
+      journalEntries: content.trim()
+        ? [...current.journalEntries.filter((entry) => entry.date !== date), { date, content: content.trim(), updatedAt: new Date().toISOString() }]
+        : current.journalEntries.filter((entry) => entry.date !== date),
+    }))
+  }, [])
+
+  const saveAnalyticsView = useCallback((name: string, month: string) => {
+    setData((current) => {
+      const normalizedName = name.trim()
+      if (!normalizedName) return current
+      const existing = current.savedAnalyticsViews.find((view) => view.name.toLowerCase() === normalizedName.toLowerCase())
+      const view = { id: existing?.id ?? createId('analytics-view'), name: normalizedName, month }
+      return {
+        ...current,
+        savedAnalyticsViews: existing
+          ? current.savedAnalyticsViews.map((item) => item.id === existing.id ? view : item)
+          : [...current.savedAnalyticsViews, view],
+      }
+    })
+  }, [])
+
+  const deleteAnalyticsView = useCallback((viewId: string) => {
+    setData((current) => ({ ...current, savedAnalyticsViews: current.savedAnalyticsViews.filter((view) => view.id !== viewId) }))
+  }, [])
+
   const addExpense = useCallback((expense: Pick<Expense, 'date' | 'amount' | 'category' | 'description'>) => {
-    setData((current) => ({ ...current, expenses: [...current.expenses, { ...expense, id: `expense-${Date.now()}`, createdAt: new Date().toISOString() }] }))
+    setData((current) => ({ ...current, expenses: [...current.expenses, { ...expense, id: createId('expense'), createdAt: new Date().toISOString() }] }))
   }, [])
 
   const updateExpense = useCallback((expenseId: string, updates: Partial<Pick<Expense, 'date' | 'amount' | 'category' | 'description'>>) => {
@@ -92,8 +136,8 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setData((current) => ({ ...current, expenses: current.expenses.filter((expense) => expense.id !== expenseId) }))
   }, [])
 
-  const replaceData = useCallback((value: unknown) => {
-    const result = migrateAppData(value, APP_DATA_SCHEMA_VERSION)
+  const replaceData = useCallback((value: unknown, version = 0) => {
+    const result = migrateAppData(value, version)
     if (!result.valid) return false
     setData(result.data)
     return true
@@ -113,13 +157,17 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     toggleHabitArchive,
     reorderHabits,
     toggleHabitLog,
+    setHabitProtection,
+    saveJournalEntry,
+    saveAnalyticsView,
+    deleteAnalyticsView,
     addExpense,
     updateExpense,
     deleteExpense,
     replaceData,
     isFirstRun,
     chooseFirstRun,
-  }), [data, resetDemoData, addHabit, updateHabit, deleteHabit, toggleHabitArchive, reorderHabits, toggleHabitLog, addExpense, updateExpense, deleteExpense, replaceData, isFirstRun, chooseFirstRun])
+  }), [data, resetDemoData, addHabit, updateHabit, deleteHabit, toggleHabitArchive, reorderHabits, toggleHabitLog, setHabitProtection, saveJournalEntry, saveAnalyticsView, deleteAnalyticsView, addExpense, updateExpense, deleteExpense, replaceData, isFirstRun, chooseFirstRun])
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>
 }
