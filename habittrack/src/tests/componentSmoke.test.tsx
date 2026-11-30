@@ -11,6 +11,7 @@ import { AppDataProvider } from '../context/AppDataProvider'
 import { ToastProvider } from '../context/ToastProvider'
 import { HabitManagement } from '../components/habits/HabitManagement'
 import { ExpenseManagement } from '../components/expenses/ExpenseManagement'
+import { FinancePlanning } from '../components/expenses/FinancePlanning'
 import { useAppData } from '../hooks/useAppData'
 
 function DataHarness() {
@@ -62,6 +63,16 @@ describe('component smoke tests', () => {
     expect(savedHabit).toMatchObject({ weeklyTarget: 3, group: 'Health', tags: ['outside', 'wellbeing'] })
   })
 
+  it('undoes a bulk habit deletion from its confirmation toast', () => {
+    render(<ToastProvider><AppDataProvider><HabitManagement month={new Date(2026, 8, 1)} /></AppDataProvider></ToastProvider>)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Wake up at 5:00 AM' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete habits' }))
+    expect(screen.queryByText('Wake up at 5:00 AM')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getByText('Wake up at 5:00 AM')).toBeInTheDocument()
+  })
+
   it('saves daily reflections to the persisted workspace', () => {
     render(<ToastProvider><AppDataProvider><DashboardJournal /></AppDataProvider></ToastProvider>)
     fireEvent.change(screen.getByRole('textbox', { name: 'Daily reflection' }), { target: { value: 'A focused and balanced day.' } })
@@ -79,5 +90,40 @@ describe('component smoke tests', () => {
     expect(screen.queryByText('Breakfast and coffee')).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Filter expenses by category'), { target: { value: 'Travel' } })
     expect(screen.queryByText('Dinner')).not.toBeInTheDocument()
+  })
+
+  it('undoes an expense deletion without losing its ledger entry', () => {
+    render(<ToastProvider><AppDataProvider><ExpenseManagement month={new Date(2026, 8, 1)} /></AppDataProvider></ToastProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Dinner' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete expense' }))
+    expect(screen.queryByText('Dinner')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getByText('Dinner')).toBeInTheDocument()
+  })
+
+  it('saves finance planning categories, budgets, income, recurring rules, and goals', () => {
+    render(<ToastProvider><AppDataProvider><FinancePlanning month={new Date(2026, 8, 1)} /></AppDataProvider></ToastProvider>)
+    fireEvent.change(screen.getByLabelText('New expense category name'), { target: { value: 'Books' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add category' }))
+    fireEvent.change(screen.getByLabelText('Budget category'), { target: { value: 'Books' } })
+    fireEvent.change(screen.getByLabelText('Monthly budget limit'), { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
+    fireEvent.change(screen.getByLabelText('Income amount'), { target: { value: '3000' } })
+    fireEvent.change(screen.getByLabelText('Income source'), { target: { value: 'Salary' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add income' }))
+    fireEvent.change(screen.getByLabelText('Recurring expense amount'), { target: { value: '100' } })
+    fireEvent.change(screen.getByLabelText('Recurring expense description'), { target: { value: 'Subscription' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add rule' }))
+    fireEvent.change(screen.getByLabelText('Financial goal name'), { target: { value: 'Emergency fund' } })
+    fireEvent.change(screen.getByLabelText('Financial goal target'), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create goal' }))
+
+    const data = JSON.parse(localStorage.getItem('habittrack-data') ?? '{}')
+    expect(data.expenseCategories.some((category: { name: string }) => category.name === 'Books')).toBe(true)
+    expect(data.budgets).toMatchObject([{ category: 'Books', limit: 500 }])
+    expect(data.incomeEntries).toMatchObject([{ source: 'Salary', amount: 3000 }])
+    expect(data.recurringExpenses).toMatchObject([{ description: 'Subscription', amount: 100 }])
+    expect(data.expenses.some((expense: { recurringRuleId?: string }) => expense.recurringRuleId === data.recurringExpenses[0].id)).toBe(true)
+    expect(data.financialGoals).toMatchObject([{ name: 'Emergency fund', target: 1000 }])
   })
 })

@@ -13,6 +13,8 @@ import {
 import { HabitAnalytics } from '../components/dashboard/HabitAnalytics'
 import { HabitTracker } from '../components/dashboard/HabitTracker'
 import { DashboardJournal } from '../components/dashboard/DashboardJournal'
+import { FocusTimer } from '../components/dashboard/FocusTimer'
+import { WeeklyReview } from '../components/dashboard/WeeklyReview'
 import {
   ExpenseCharts,
   TodayExpenseCard,
@@ -23,6 +25,7 @@ import { ErrorBoundary } from '../components/common/ErrorBoundary'
 import { useAppData } from '../hooks/useAppData'
 const AnalyticsInsights = lazy(() => import('../components/analytics/AnalyticsInsights').then((module) => ({ default: module.AnalyticsInsights })))
 const ExpenseManagement = lazy(() => import('../components/expenses/ExpenseManagement').then((module) => ({ default: module.ExpenseManagement })))
+const FinancePlanning = lazy(() => import('../components/expenses/FinancePlanning').then((module) => ({ default: module.FinancePlanning })))
 const HabitManagement = lazy(() => import('../components/habits/HabitManagement').then((module) => ({ default: module.HabitManagement })))
 const YearlyOverview = lazy(() => import('../components/yearly/YearlyOverview').then((module) => ({ default: module.YearlyOverview })))
 const SettingsPanel = lazy(() => import('../components/settings/SettingsPanel').then((module) => ({ default: module.SettingsPanel })))
@@ -41,9 +44,16 @@ type DashboardSections = {
   side: boolean
   expenses: boolean
   journal: boolean
+  weeklyReview: boolean
+  focusTimer: boolean
 }
 
-const defaultDashboardSections: DashboardSections = { kpis: true, tracker: true, charts: true, side: true, expenses: true, journal: true }
+const defaultDashboardSections: DashboardSections = { kpis: true, tracker: true, charts: true, side: true, expenses: true, journal: true, weeklyReview: true, focusTimer: true }
+const dashboardPresets: Record<string, DashboardSections> = {
+  Balanced: defaultDashboardSections,
+  Focus: { ...defaultDashboardSections, side: false, expenses: false, weeklyReview: true, focusTimer: true },
+  Finance: { ...defaultDashboardSections, tracker: false, charts: false, weeklyReview: false, focusTimer: false, expenses: true },
+}
 
 const pageCopy: Record<string, { description: string; icon: typeof LayoutDashboard; accent: string }> = {
   Dashboard: { description: 'Your daily progress, habit rhythm, and spending at a glance.', icon: LayoutDashboard, accent: 'cyan' },
@@ -56,10 +66,12 @@ const pageCopy: Record<string, { description: string; icon: typeof LayoutDashboa
 
 function DashboardView({ month }: { month: Date }) {
   const { data } = useAppData()
+  const activeView = data.savedAnalyticsViews.find((view) => view.id === localStorage.getItem('habittrack-active-dashboard-view'))
   const [isDashboardHidden, setIsDashboardHidden] = useState<boolean>(() => {
     return localStorage.getItem('habittrack-dashboard-hidden') === 'true'
   })
   const [sections, setSections] = useState<DashboardSections>(() => {
+    if (activeView?.dashboardSections) return { ...defaultDashboardSections, ...activeView.dashboardSections }
     const saved = localStorage.getItem('habittrack-dashboard-sections')
     if (saved) {
       try {
@@ -70,9 +82,10 @@ function DashboardView({ month }: { month: Date }) {
     }
     return defaultDashboardSections
   })
+  const [dashboardPreset, setDashboardPreset] = useState('Custom')
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false)
-  const [groupFilter, setGroupFilter] = useState('All')
-  const [tagFilter, setTagFilter] = useState('All')
+  const [groupFilter, setGroupFilter] = useState(activeView?.groupFilter ?? 'All')
+  const [tagFilter, setTagFilter] = useState(activeView?.tagFilter ?? 'All')
   const groups = [...new Set(data.habits.map((habit) => habit.group).filter((group): group is string => Boolean(group)))].sort()
   const tags = [...new Set(data.habits.flatMap((habit) => habit.tags ?? []))].sort()
 
@@ -80,8 +93,20 @@ function DashboardView({ month }: { month: Date }) {
     setSections((prev) => {
       const updated = { ...prev, [key]: !prev[key] }
       localStorage.setItem('habittrack-dashboard-sections', JSON.stringify(updated))
+      localStorage.removeItem('habittrack-active-dashboard-view')
+      setDashboardPreset('Custom')
       return updated
     })
+  }
+
+  const applyPreset = (name: string) => {
+    setDashboardPreset(name)
+    if (name === 'Custom') return
+    const updated = dashboardPresets[name]
+    if (!updated) return
+    setSections(updated)
+    localStorage.setItem('habittrack-dashboard-sections', JSON.stringify(updated))
+    localStorage.removeItem('habittrack-active-dashboard-view')
   }
 
   const toggleDashboardHide = () => {
@@ -95,16 +120,21 @@ function DashboardView({ month }: { month: Date }) {
   return (
     <div className="space-y-3">
       {/* Control bar: Hide/Show Dashboard & Customize view options */}
-      <div className="flex items-center justify-between gap-2 pb-0.5">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <label className="text-xs text-[var(--text-muted)]">Group
-            <select className="field ml-1 !inline-block !w-auto !py-1" value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label="Filter dashboard habits by group">
+            <select className="field ml-1 !inline-block !w-auto !py-1" value={groupFilter} onChange={(event) => { setGroupFilter(event.target.value); localStorage.removeItem('habittrack-active-dashboard-view') }} aria-label="Filter dashboard habits by group">
               <option>All</option>{groups.map((group) => <option key={group}>{group}</option>)}
             </select>
           </label>
           <label className="text-xs text-[var(--text-muted)]">Tag
-            <select className="field ml-1 !inline-block !w-auto !py-1" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label="Filter dashboard habits by tag">
+            <select className="field ml-1 !inline-block !w-auto !py-1" value={tagFilter} onChange={(event) => { setTagFilter(event.target.value); localStorage.removeItem('habittrack-active-dashboard-view') }} aria-label="Filter dashboard habits by tag">
               <option>All</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}
+            </select>
+          </label>
+          <label className="text-xs text-[var(--text-muted)]">Preset
+            <select className="field ml-1 !inline-block !w-auto !py-1" value={dashboardPreset} onChange={(event) => applyPreset(event.target.value)} aria-label="Dashboard preset">
+              <option>Custom</option>{Object.keys(dashboardPresets).map((name) => <option key={name}>{name}</option>)}
             </select>
           </label>
           <button
@@ -183,6 +213,14 @@ function DashboardView({ month }: { month: Date }) {
                     <input type="checkbox" checked={sections.journal} onChange={() => toggleSection('journal')} className="accent-[var(--accent)] rounded" />
                     <span>Daily Journal</span>
                   </label>
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-strong)] cursor-pointer hover:bg-[var(--panel-soft)] p-1.5 rounded">
+                    <input type="checkbox" checked={sections.weeklyReview} onChange={() => toggleSection('weeklyReview')} className="accent-[var(--accent)] rounded" />
+                    <span>Weekly Review</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-strong)] cursor-pointer hover:bg-[var(--panel-soft)] p-1.5 rounded">
+                    <input type="checkbox" checked={sections.focusTimer} onChange={() => toggleSection('focusTimer')} className="accent-[var(--accent)] rounded" />
+                    <span>Focus Timer</span>
+                  </label>
                 </div>
               ) : null}
             </div>
@@ -208,7 +246,7 @@ function DashboardView({ month }: { month: Date }) {
         <>
           {sections.kpis ? <HabitAnalytics month={month} section="kpis" groupFilter={groupFilter} tagFilter={tagFilter} /> : null}
 
-          {sections.tracker || sections.charts || sections.side || sections.expenses ? (
+          {sections.tracker || sections.charts || sections.side || sections.expenses || sections.weeklyReview || sections.focusTimer ? (
             <div
               className={`mt-4 grid gap-4 ${
                 sections.side
@@ -219,6 +257,8 @@ function DashboardView({ month }: { month: Date }) {
               {/* Left Column: Habit Tracker, Habit Progress, Expense Progress */}
               <div className="min-w-0 space-y-4">
                 {sections.tracker ? <HabitTracker month={month} groupFilter={groupFilter} tagFilter={tagFilter} /> : null}
+                {sections.weeklyReview ? <WeeklyReview /> : null}
+                {sections.focusTimer ? <FocusTimer /> : null}
                 {sections.charts ? <HabitAnalytics month={month} section="charts" groupFilter={groupFilter} tagFilter={tagFilter} /> : null}
                 {sections.expenses ? <ExpenseCharts month={month} /> : null}
               </div>
@@ -254,7 +294,7 @@ export function PlaceholderPage({ page, monthLabel, month, onSelectMonth }: Plac
     ) : page === 'Habits' ? (
       <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading habits...</div>}><HabitManagement month={month} /></Suspense>
     ) : page === 'Expenses' ? (
-      <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading expenses...</div>}><ExpenseManagement month={month} /></Suspense>
+      <Suspense fallback={<div className="card p-8 text-sm text-[var(--text-muted)]">Loading expenses...</div>}><><ExpenseManagement month={month} /><FinancePlanning month={month} /></></Suspense>
     ) : page === 'Analytics' ? (
       <>
         <HabitAnalytics month={month} />

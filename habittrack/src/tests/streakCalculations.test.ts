@@ -46,4 +46,19 @@ describe('habit streak calculations', () => {
     ]
     expect(calculateHabitStreaks('habit', logs.slice(0, 3), undefined, protections, new Date(2026, 8, 3))).toEqual({ current: 3, longest: 3 })
   })
+
+  it('keeps streak lengths within completed-day counts across deterministic log patterns', () => {
+    for (let seed = 0; seed < 20; seed += 1) {
+      const generated = Array.from({ length: 30 }, (_, index) => ({
+        id: `${seed}-${index}`,
+        habitId: 'generated',
+        date: `2026-09-${String(index + 1).padStart(2, '0')}`,
+        completed: ((index + 1) * (seed + 3)) % 7 < 3,
+      }))
+      const completedCount = generated.filter((log) => log.completed).length
+      const result = calculateHabitStreaks('generated', [...generated, ...generated.slice(0, 1)], undefined, [], new Date(2026, 8, 30))
+      expect(result.current).toBeLessThanOrEqual(result.longest)
+      expect(result.longest).toBeLessThanOrEqual(completedCount)
+    }
+  })
 })

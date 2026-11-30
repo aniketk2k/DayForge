@@ -9,13 +9,15 @@ export function DashboardJournal() {
   const { showToast } = useToast()
   const [selectedDate, setSelectedDate] = useState(() => startOfToday())
   const selectedKey = dateKey(selectedDate)
-  const savedContent = data.journalEntries.find((entry) => entry.date === selectedKey)?.content ?? ''
-  const [draft, setDraft] = useState({ date: selectedKey, content: savedContent })
+  const savedEntry = data.journalEntries.find((entry) => entry.date === selectedKey)
+  const savedContent = savedEntry?.content ?? ''
+  const [draft, setDraft] = useState<{ date: string; content: string; mood?: 1 | 2 | 3 | 4 | 5 }>({ date: selectedKey, content: savedContent, mood: savedEntry?.mood })
   const content = draft.date === selectedKey ? draft.content : savedContent
+  const mood = draft.date === selectedKey ? draft.mood : savedEntry?.mood
 
   const save = () => {
-    saveJournalEntry(selectedKey, content)
-    showToast(content.trim() ? 'Reflection saved.' : 'Reflection cleared.', 'info')
+    saveJournalEntry(selectedKey, content, mood)
+    showToast(content.trim() || mood ? 'Reflection saved.' : 'Reflection cleared.', 'info')
   }
 
   return (
@@ -34,7 +36,16 @@ export function DashboardJournal() {
         </div>
       </div>
       <label className="sr-only" htmlFor="daily-reflection">Daily reflection</label>
-      <textarea id="daily-reflection" className="field mt-4 min-h-28" value={content} maxLength={5000} onChange={(event) => setDraft({ date: selectedKey, content: event.target.value })} placeholder="What went well today? What would you like to improve?" />
+      <textarea id="daily-reflection" className="field mt-4 min-h-28" value={content} maxLength={5000} onChange={(event) => setDraft({ date: selectedKey, content: event.target.value, mood })} placeholder="What went well today? What would you like to improve?" />
+      <fieldset className="mt-3">
+        <legend className="text-xs font-semibold text-[var(--text-muted)]">How did today feel? (optional)</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {(['Rough', 'Low', 'Okay', 'Good', 'Great'] as const).map((label, index) => {
+            const value = (index + 1) as 1 | 2 | 3 | 4 | 5
+            return <button key={label} type="button" className={`rounded-lg border px-3 py-1.5 text-xs ${mood === value ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`} aria-pressed={mood === value} onClick={() => setDraft({ date: selectedKey, content, mood: mood === value ? undefined : value })}>{label}</button>
+          })}
+        </div>
+      </fieldset>
       <div className="mt-3 flex items-center justify-between">
         <span className="text-xs text-[var(--text-muted)]">{content.length}/5000</span>
         <button className="btn-primary" type="button" onClick={save}>Save reflection</button>

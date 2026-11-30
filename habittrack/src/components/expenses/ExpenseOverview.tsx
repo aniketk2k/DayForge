@@ -6,7 +6,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { useAppData } from '../../hooks/useAppData'
 import { useToast } from '../../hooks/useToast'
 import { dateKey } from '../../utils/dateUtils'
-import { calculateExpenseAnalytics, formatINR } from '../../utils/expenseCalculations'
+import { calculateExpenseAnalytics, formatINR, getExpenseCategories } from '../../utils/expenseCalculations'
 
 const chartTooltipStyle = { background: '#102238', border: '1px solid #2b4662', borderRadius: 12, color: '#f8fafc' }
 const axisTick = { fill: 'var(--text-muted)', fontSize: 10 }
@@ -65,7 +65,7 @@ export function ExpenseCharts({ month }: { month: Date }) {
 }
 
 export function TodayExpenseCard() {
-  const { addExpense } = useAppData()
+  const { addExpense, data } = useAppData()
   const { showToast } = useToast()
   const [amount, setAmount] = useState<number | ''>('')
   const [category, setCategory] = useState<string>('Food')
@@ -73,6 +73,7 @@ export function TodayExpenseCard() {
 
   const [todayDate] = useState(() => new Date())
   const todayStr = useMemo(() => format(todayDate, 'EEE, d MMM yyyy'), [todayDate])
+  const categories = useMemo(() => getExpenseCategories(data.expenseCategories), [data.expenseCategories])
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -128,14 +129,7 @@ export function TodayExpenseCard() {
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel-soft)] py-1.5 px-2 text-xs font-medium text-[var(--text-strong)] outline-none focus:border-[var(--accent)]"
             >
-              <option value="Food">🍕 Food</option>
-              <option value="Travel">🚗 Travel</option>
-              <option value="Shopping">🛍️ Shopping</option>
-              <option value="Bills">💡 Bills</option>
-              <option value="Entertainment">🍿 Entertainment</option>
-              <option value="Health">🏥 Health</option>
-              <option value="Education">📚 Education</option>
-              <option value="Other">✨ Other</option>
+              {categories.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
             </select>
           </div>
         </div>

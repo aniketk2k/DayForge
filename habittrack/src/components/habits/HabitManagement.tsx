@@ -8,16 +8,18 @@ import { useToast } from '../../hooks/useToast'
 import { useVirtualRows } from '../../hooks/useVirtualRows'
 import { calculateHabitAnalytics } from '../../utils/habitCalculations'
 import { dateKey } from '../../utils/dateUtils'
+import { isHabitPausedOnDate } from '../../utils/habitSchedule'
 import { ConfirmDialog } from '../common/ConfirmDialog'
 
 type HabitFormValues = Pick<Habit, 'name' | 'icon' | 'color' | 'monthlyTarget' | 'description'> &
-  Partial<Pick<Habit, 'weeklyTarget' | 'scheduledWeekdays' | 'restWeekdays' | 'startDate' | 'restDays' | 'reminderTime' | 'group' | 'tags'>>
+  Partial<Pick<Habit, 'weeklyTarget' | 'cadenceTarget' | 'cadencePeriodDays' | 'pausedPeriods' | 'scheduledWeekdays' | 'restWeekdays' | 'startDate' | 'restDays' | 'reminderTime' | 'group' | 'tags'>>
 
 const blank: HabitFormValues = {
   name: '',
   icon: '✨',
   color: '#56d9e8',
   monthlyTarget: 20,
+  pausedPeriods: [],
   description: '',
   scheduledWeekdays: [],
   restWeekdays: [],
@@ -64,6 +66,9 @@ function HabitForm({ initial, onSave, onClose }: { initial?: Habit; onSave: (val
     monthlyTarget: initial.monthlyTarget,
     description: initial.description ?? '',
     weeklyTarget: initial.weeklyTarget,
+    cadenceTarget: initial.cadenceTarget,
+    cadencePeriodDays: initial.cadencePeriodDays,
+    pausedPeriods: initial.pausedPeriods ?? [],
     scheduledWeekdays: initial.scheduledWeekdays ?? [],
     restWeekdays: initial.restWeekdays ?? [],
     startDate: initial.startDate ?? '',
@@ -73,6 +78,8 @@ function HabitForm({ initial, onSave, onClose }: { initial?: Habit; onSave: (val
     tags: initial.tags ?? [],
   } : blank)
   const [tagsText, setTagsText] = useState((initial?.tags ?? []).join(', '))
+  const [pauseStartDate, setPauseStartDate] = useState('')
+  const [pauseEndDate, setPauseEndDate] = useState('')
 
   const toggleDay = (field: 'scheduledWeekdays' | 'restWeekdays', day: number) => {
     const days = form[field] ?? []
@@ -82,11 +89,20 @@ function HabitForm({ initial, onSave, onClose }: { initial?: Habit; onSave: (val
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!form.name.trim()) return
+    const cadenceTarget = form.cadenceTarget && form.cadenceTarget > 0 ? Math.floor(form.cadenceTarget) : undefined
+    const pausePeriods = [...(form.pausedPeriods ?? [])]
+    if (pauseStartDate) {
+      if (pauseEndDate && pauseEndDate < pauseStartDate) return
+      pausePeriods.push({ startDate: pauseStartDate, endDate: pauseEndDate || undefined })
+    }
     onSave({
       ...form,
       name: form.name.trim(),
       monthlyTarget: Math.max(1, form.monthlyTarget),
-      weeklyTarget: form.weeklyTarget && form.weeklyTarget > 0 ? Math.floor(form.weeklyTarget) : undefined,
+      weeklyTarget: cadenceTarget ? undefined : form.weeklyTarget && form.weeklyTarget > 0 ? Math.floor(form.weeklyTarget) : undefined,
+      cadenceTarget,
+      cadencePeriodDays: cadenceTarget ? Math.max(1, Math.floor(form.cadencePeriodDays ?? 14)) : undefined,
+      pausedPeriods: pausePeriods,
       scheduledWeekdays: form.scheduledWeekdays?.length ? form.scheduledWeekdays : undefined,
       restWeekdays: form.restWeekdays?.length ? form.restWeekdays : undefined,
       reminderTime: form.reminderTime || undefined,
@@ -122,6 +138,12 @@ function HabitForm({ initial, onSave, onClose }: { initial?: Habit; onSave: (val
           </label>
           <label className="text-sm font-semibold text-[var(--text-muted)]">Weekly target (optional)
             <input className="field mt-2" type="number" min="1" max="7" value={form.weeklyTarget ?? ''} onChange={(event) => setForm({ ...form, weeklyTarget: event.target.value ? Number(event.target.value) : undefined })} placeholder="Use monthly target" />
+          </label>
+          <label className="text-sm font-semibold text-[var(--text-muted)]">Flexible target (optional)
+            <input className="field mt-2" type="number" min="1" max="366" value={form.cadenceTarget ?? ''} onChange={(event) => setForm({ ...form, cadenceTarget: event.target.value ? Number(event.target.value) : undefined })} placeholder="Completions per period" />
+          </label>
+          <label className="text-sm font-semibold text-[var(--text-muted)]">Period length in days
+            <input className="field mt-2" type="number" min="1" max="366" value={form.cadencePeriodDays ?? 14} onChange={(event) => setForm({ ...form, cadencePeriodDays: event.target.value ? Number(event.target.value) : undefined })} disabled={!form.cadenceTarget} />
           </label>
           <label className="text-sm font-semibold text-[var(--text-muted)]">Start date
             <input className="field mt-2" type="date" value={form.startDate ?? ''} onChange={(event) => setForm({ ...form, startDate: event.target.value })} />
@@ -164,6 +186,18 @@ function HabitForm({ initial, onSave, onClose }: { initial?: Habit; onSave: (val
         <label className="mt-4 block text-sm font-semibold text-[var(--text-muted)]">Notes
           <textarea className="field mt-2 min-h-20" value={form.description ?? ''} onChange={(event) => setForm({ ...form, description: event.target.value })} />
         </label>
+        <fieldset className="mt-4 rounded-xl border border-[var(--border)] p-3">
+          <legend className="px-1 text-sm font-semibold text-[var(--text-muted)]">Pause periods</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs text-[var(--text-muted)]">Pause from
+              <input className="field mt-1" type="date" value={pauseStartDate} onChange={(event) => setPauseStartDate(event.target.value)} />
+            </label>
+            <label className="text-xs text-[var(--text-muted)]">Resume after (optional)
+              <input className="field mt-1" type="date" min={pauseStartDate || undefined} value={pauseEndDate} onChange={(event) => setPauseEndDate(event.target.value)} disabled={!pauseStartDate} />
+            </label>
+          </div>
+          {(form.pausedPeriods ?? []).length ? <ul className="mt-2 space-y-1 text-xs text-[var(--text-muted)]">{form.pausedPeriods?.map((period, index) => <li key={`${period.startDate}-${index}`}>Paused {period.startDate} through {period.endDate ?? 'until resumed'}<button className="ml-2 text-rose-400" type="button" onClick={() => setForm({ ...form, pausedPeriods: form.pausedPeriods?.filter((_, itemIndex) => itemIndex !== index) })}>Remove</button></li>)}</ul> : <p className="mt-2 text-xs text-[var(--text-muted)]">Paused dates are excluded from goals and streak gaps.</p>}
+        </fieldset>
         <label className="mt-4 flex items-center gap-2 text-sm text-[var(--text-muted)]">
           <input type="checkbox" checked={Boolean(form.restDays?.includes(todayKey))} onChange={(event) => {
             const today = todayKey
@@ -183,14 +217,17 @@ function HabitForm({ initial, onSave, onClose }: { initial?: Habit; onSave: (val
 }
 
 export function HabitManagement({ month }: { month: Date }) {
-  const { data, addHabit, updateHabit, deleteHabit, toggleHabitArchive, reorderHabits, setHabitProtection } = useAppData()
+  const { data, addHabit, updateHabit, deleteHabit, undoLastChange, toggleHabitArchive, reorderHabits, setHabitProtection } = useAppData()
   const { showToast } = useToast()
   const [filter, setFilter] = useState<'all' | 'active' | 'archived'>('active')
   const [groupFilter, setGroupFilter] = useState('All')
   const [tagFilter, setTagFilter] = useState('All')
+  const [today] = useState(() => new Date())
   const [protectionDate, setProtectionDate] = useState(() => dateKey(new Date()))
   const [editing, setEditing] = useState<Habit | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Habit | null>(null)
+  const [pendingBulkDelete, setPendingBulkDelete] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [adding, setAdding] = useState(false)
   const [showRoutines, setShowRoutines] = useState(false)
   const [remindersReady, setRemindersReady] = useState(() => typeof Notification !== 'undefined' && Notification.permission === 'granted')
@@ -210,6 +247,7 @@ export function HabitManagement({ month }: { month: Date }) {
   )
   const virtualRows = useVirtualRows(habits.length, 73)
   const visibleHabits = habits.slice(virtualRows.range.start, virtualRows.range.end)
+  const selectedHabits = data.habits.filter((habit) => selectedIds.has(habit.id))
   const permissionAvailable = typeof Notification !== 'undefined'
 
   const enableReminders = async () => {
@@ -222,9 +260,29 @@ export function HabitManagement({ month }: { month: Date }) {
     showToast(permission === 'granted' ? 'Habit reminders enabled.' : 'Notification permission was not granted.', permission === 'granted' ? 'success' : 'info')
   }
 
-  const saveNew = (values: HabitFormValues) => { addHabit(values); setAdding(false); showToast('Habit created.') }
-  const saveEdit = (values: HabitFormValues) => { if (editing) updateHabit(editing.id, values); setEditing(null); showToast('Habit updated.') }
-  const confirmDelete = () => { if (pendingDelete) deleteHabit(pendingDelete.id); setPendingDelete(null); showToast('Habit deleted.', 'info') }
+  const undoAction = { label: 'Undo', onClick: () => { undoLastChange() } }
+  const saveNew = (values: HabitFormValues) => { addHabit(values); setAdding(false); showToast('Habit created.', 'success', undoAction) }
+  const saveEdit = (values: HabitFormValues) => { if (editing) updateHabit(editing.id, values); setEditing(null); showToast('Habit updated.', 'success', undoAction) }
+  const confirmDelete = () => { if (pendingDelete) deleteHabit(pendingDelete.id); setPendingDelete(null); showToast('Habit deleted.', 'info', undoAction) }
+  const archiveSelected = () => {
+    const active = selectedHabits.filter((habit) => habit.active)
+    active.forEach((habit) => toggleHabitArchive(habit.id))
+    setSelectedIds(new Set())
+    if (active.length) showToast(`${active.length} selected habits archived.`, 'info', undoAction)
+  }
+  const restoreSelected = () => {
+    const archived = selectedHabits.filter((habit) => !habit.active)
+    archived.forEach((habit) => toggleHabitArchive(habit.id))
+    setSelectedIds(new Set())
+    if (archived.length) showToast(`${archived.length} selected habits restored.`, 'info', undoAction)
+  }
+  const deleteSelected = () => {
+    const count = selectedHabits.length
+    selectedHabits.forEach((habit) => deleteHabit(habit.id))
+    setSelectedIds(new Set())
+    setPendingBulkDelete(false)
+    showToast(`${count} selected habits deleted.`, 'info', undoAction)
+  }
   const addRoutine = (routine: typeof routines[number]) => {
     routine.habits.forEach((habit) => addHabit({
       ...habit,
@@ -235,7 +293,7 @@ export function HabitManagement({ month }: { month: Date }) {
       tags: ['routine'],
     }))
     setShowRoutines(false)
-    showToast(`${routine.name} added.`)
+    showToast(`${routine.name} added.`, 'success', undoAction)
   }
 
   const toggleProtection = (habitId: string, kind: HabitProtection['kind']) => {
@@ -272,15 +330,15 @@ export function HabitManagement({ month }: { month: Date }) {
 
       <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-5 pt-4">
         {(['active', 'all', 'archived'] as const).map((option) => (
-          <button className={`border-b-2 px-3 pb-3 text-xs font-bold capitalize ${filter === option ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text-muted)]'}`} key={option} type="button" onClick={() => setFilter(option)}>{option}</button>
+          <button className={`border-b-2 px-3 pb-3 text-xs font-bold capitalize ${filter === option ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text-muted)]'}`} key={option} type="button" onClick={() => { setFilter(option); setSelectedIds(new Set()) }}>{option}</button>
         ))}
         <label className="pb-3 text-xs text-[var(--text-muted)]">Group
-          <select className="field ml-2 !inline-block !w-auto !py-1" value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label="Filter habits by group">
+          <select className="field ml-2 !inline-block !w-auto !py-1" value={groupFilter} onChange={(event) => { setGroupFilter(event.target.value); setSelectedIds(new Set()) }} aria-label="Filter habits by group">
             <option>All</option>{groups.map((group) => <option key={group}>{group}</option>)}
           </select>
         </label>
         <label className="pb-3 text-xs text-[var(--text-muted)]">Tag
-          <select className="field ml-2 !inline-block !w-auto !py-1" value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} aria-label="Filter habits by tag">
+          <select className="field ml-2 !inline-block !w-auto !py-1" value={tagFilter} onChange={(event) => { setTagFilter(event.target.value); setSelectedIds(new Set()) }} aria-label="Filter habits by tag">
             <option>All</option>{tags.map((tag) => <option key={tag}>{tag}</option>)}
           </select>
         </label>
@@ -289,13 +347,21 @@ export function HabitManagement({ month }: { month: Date }) {
         </label>
       </div>
 
+      {selectedIds.size > 0 ? <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-5 py-3">
+        <span className="mr-auto text-xs font-semibold text-[var(--text-muted)]">{selectedIds.size} selected</span>
+        <button className="box-button" type="button" disabled={!selectedHabits.some((habit) => habit.active)} onClick={archiveSelected}>Archive active</button>
+        <button className="box-button" type="button" disabled={!selectedHabits.some((habit) => !habit.active)} onClick={restoreSelected}>Restore archived</button>
+        <button className="box-button text-rose-400" type="button" onClick={() => setPendingBulkDelete(true)}>Delete selected</button>
+        <button className="box-button" type="button" onClick={() => setSelectedIds(new Set())}>Clear</button>
+      </div> : null}
+
       <div ref={virtualRows.setViewportRef} onScroll={virtualRows.onScroll} className="max-h-[520px] overflow-auto">
         <table className="w-full min-w-[1120px] text-left">
           <thead className="sticky top-0 z-10 bg-[var(--panel-soft)] text-[10px] uppercase tracking-[0.15em] text-[var(--text-faint)]">
-            <tr><th className="px-6 py-3">Habit</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Completed</th><th className="px-4 py-3">Remaining</th><th className="px-4 py-3">Progress</th><th className="px-4 py-3">Streak safety</th><th className="px-6 py-3 text-right">Actions</th></tr>
+            <tr><th className="px-4 py-3"><input type="checkbox" checked={habits.length > 0 && habits.every((habit) => selectedIds.has(habit.id))} onChange={(event) => { const checked = event.target.checked; setSelectedIds((current) => { const next = new Set(current); habits.forEach((habit) => checked ? next.add(habit.id) : next.delete(habit.id)); return next }) }} aria-label="Select all filtered habits" /></th><th className="px-6 py-3">Habit</th><th className="px-4 py-3">Target</th><th className="px-4 py-3">Completed</th><th className="px-4 py-3">Remaining</th><th className="px-4 py-3">Progress</th><th className="px-4 py-3">Streak safety</th><th className="px-6 py-3 text-right">Actions</th></tr>
           </thead>
           <tbody>
-            {virtualRows.topSpacerHeight > 0 ? <tr aria-hidden="true"><td colSpan={7} style={{ height: virtualRows.topSpacerHeight, padding: 0 }} /></tr> : null}
+            {virtualRows.topSpacerHeight > 0 ? <tr aria-hidden="true"><td colSpan={8} style={{ height: virtualRows.topSpacerHeight, padding: 0 }} /></tr> : null}
             {visibleHabits.map((habit, visibleIndex) => {
               const index = virtualRows.range.start + visibleIndex
               const item = progress.get(habit.id)
@@ -304,13 +370,14 @@ export function HabitManagement({ month }: { month: Date }) {
               const protection = data.habitProtections.find((entry) => entry.habitId === habit.id && entry.date === protectionDate)
               return (
                 <tr className="border-t border-[var(--border)]" key={habit.id}>
+                  <td className="px-4 py-3"><input type="checkbox" checked={selectedIds.has(habit.id)} onChange={(event) => { const checked = event.target.checked; setSelectedIds((current) => { const next = new Set(current); if (checked) next.add(habit.id); else next.delete(habit.id); return next }) }} aria-label={`Select ${habit.name}`} /></td>
                   <td className="px-6 py-3">
                     <div className="flex items-center gap-3">
                       <span className="text-lg" aria-hidden="true">{habit.icon}</span>
-                      <div><p className="text-sm font-semibold text-[var(--text-strong)]">{habit.name}</p><p className="text-xs text-[var(--text-muted)]">{habit.group || (habit.active ? 'Active' : 'Archived')}{habit.tags?.length ? ` · ${habit.tags.join(', ')}` : ''}</p></div>
+                      <div><p className="text-sm font-semibold text-[var(--text-strong)]">{habit.name}</p><p className="text-xs text-[var(--text-muted)]">{isHabitPausedOnDate(habit, today) ? 'Paused' : habit.group || (habit.active ? 'Active' : 'Archived')}{habit.tags?.length ? ` · ${habit.tags.join(', ')}` : ''}</p></div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-sm text-[var(--text-muted)]">{habit.weeklyTarget ? `${habit.weeklyTarget}/week` : `${habit.monthlyTarget}/month`}</td>
+                  <td className="px-4 py-3 text-sm text-[var(--text-muted)]">{habit.cadenceTarget && habit.cadencePeriodDays ? `${habit.cadenceTarget}/${habit.cadencePeriodDays} days` : habit.weeklyTarget ? `${habit.weeklyTarget}/week` : `${habit.monthlyTarget}/month`}</td>
                   <td className="px-4 py-3 text-sm font-semibold text-[var(--text-strong)]">{completed}</td>
                   <td className="px-4 py-3 text-sm text-[var(--text-muted)]">{item?.remaining ?? 0}</td>
                   <td className="px-4 py-3"><div className="flex items-center gap-2"><div className="h-1.5 w-20 rounded-full bg-[var(--track)]"><div className="h-full rounded-full" style={{ width: `${percentage}%`, backgroundColor: habit.color }} /></div><span className="text-xs font-bold text-[var(--text-muted)]">{percentage}%</span></div></td>
@@ -324,7 +391,7 @@ export function HabitManagement({ month }: { month: Date }) {
                   <td className="px-6 py-3">
                     <div className="flex justify-end gap-1">
                       <button className="icon-button" type="button" onClick={() => setEditing(habit)} aria-label={`Edit ${habit.name}`}><Edit3 size={16} /></button>
-                      <button className="icon-button" type="button" onClick={() => { toggleHabitArchive(habit.id); showToast(habit.active ? 'Habit archived.' : 'Habit restored.', 'info') }} aria-label={`${habit.active ? 'Archive' : 'Restore'} ${habit.name}`}>{habit.active ? <Archive size={16} /> : <RotateCcw size={16} />}</button>
+                      <button className="icon-button" type="button" onClick={() => { toggleHabitArchive(habit.id); showToast(habit.active ? 'Habit archived.' : 'Habit restored.', 'info', undoAction) }} aria-label={`${habit.active ? 'Archive' : 'Restore'} ${habit.name}`}>{habit.active ? <Archive size={16} /> : <RotateCcw size={16} />}</button>
                       <button className="icon-button" type="button" onClick={() => reorderHabits(index, Math.max(0, index - 1))} disabled={index === 0} aria-label={`Move ${habit.name} up`}><ArrowUp size={16} /></button>
                       <button className="icon-button" type="button" onClick={() => reorderHabits(index, Math.min(habits.length - 1, index + 1))} disabled={index === habits.length - 1} aria-label={`Move ${habit.name} down`}><ArrowDown size={16} /></button>
                       <button className="icon-button text-rose-400" type="button" onClick={() => setPendingDelete(habit)} aria-label={`Delete ${habit.name}`}><Trash2 size={16} /></button>
@@ -333,7 +400,7 @@ export function HabitManagement({ month }: { month: Date }) {
                 </tr>
               )
             })}
-            {virtualRows.bottomSpacerHeight > 0 ? <tr aria-hidden="true"><td colSpan={7} style={{ height: virtualRows.bottomSpacerHeight, padding: 0 }} /></tr> : null}
+            {virtualRows.bottomSpacerHeight > 0 ? <tr aria-hidden="true"><td colSpan={8} style={{ height: virtualRows.bottomSpacerHeight, padding: 0 }} /></tr> : null}
           </tbody>
         </table>
         {habits.length === 0 ? <div className="p-10 text-center text-sm text-[var(--text-muted)]">No habits match these filters.</div> : null}
@@ -341,7 +408,8 @@ export function HabitManagement({ month }: { month: Date }) {
 
       {adding ? <HabitForm onClose={() => setAdding(false)} onSave={saveNew} /> : null}
       {editing ? <HabitForm initial={editing} onClose={() => setEditing(null)} onSave={saveEdit} /> : null}
-      {pendingDelete ? <ConfirmDialog title="Delete habit?" message={`Delete ${pendingDelete.name} and its completion history? This cannot be undone.`} confirmLabel="Delete habit" onCancel={() => setPendingDelete(null)} onConfirm={confirmDelete} /> : null}
+      {pendingDelete ? <ConfirmDialog title="Delete habit?" message={`Delete ${pendingDelete.name} and its completion history? You can undo this briefly after deleting.`} confirmLabel="Delete habit" onCancel={() => setPendingDelete(null)} onConfirm={confirmDelete} /> : null}
+      {pendingBulkDelete ? <ConfirmDialog title="Delete selected habits?" message={`Delete ${selectedHabits.length} selected habits and their completion history? You can undo this briefly after deleting.`} confirmLabel="Delete habits" onCancel={() => setPendingBulkDelete(false)} onConfirm={deleteSelected} /> : null}
     </section>
   )
 }
